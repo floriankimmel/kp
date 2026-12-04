@@ -22,6 +22,8 @@ Usage:
   kp item list [--db D] [--json]
   kp run [--no-masking] -- <cmd> [args]  run cmd; env values kp://… replaced
   kp inject [-i in] [-o out]            replace {{ kp://… }} in a template
+  kp document get <entry> [--db D] [--file NAME] [--out-file PATH] [--force]
+                                         write an attachment (stdout by default)
   kp signin <db>                         seal the db password with the Secure Enclave
   kp signout [<db>|--all]                stop the agent (+ remove sealed password)
   kp databases                           list configured databases
@@ -57,8 +59,12 @@ func run(args []string) error {
 		if len(rest) != 1 {
 			return errors.New("usage: kp read <kp://db/entry/field>")
 		}
-		v, err := u.resolve(rest[0])
+		v, isFile, err := u.resolveRaw(rest[0])
 		if err != nil {
+			return err
+		}
+		if isFile {
+			_, err = os.Stdout.WriteString(v) // attachments verbatim
 			return err
 		}
 		fmt.Println(v)
@@ -69,6 +75,8 @@ func run(args []string) error {
 		return runCmd(u, rest)
 	case "inject":
 		return injectCmd(u, rest)
+	case "document":
+		return documentCmd(u, rest)
 	case "signin":
 		return signinCmd(cfg, rest)
 	case "signout":
@@ -173,6 +181,9 @@ func itemCmd(u *unlocker, args []string) error {
 				v = "[use --field " + strings.ToLower(k) + "]"
 			}
 			fmt.Printf("%-9s %s\n", k+":", v)
+		}
+		if len(e.Files) > 0 {
+			fmt.Printf("Files:    %s\n", strings.Join(e.Files, ", "))
 		}
 		return nil
 	}
@@ -302,4 +313,60 @@ func signoutCmd(cfg *Config, args []string) error {
 	}
 	fmt.Fprintln(os.Stderr, "agent stopped, sealed password removed:", strings.Join(dbs, ", "))
 	return nil
+}
+
+// documentCmd mirrors `op document get`: write an entry's attachment.
+func documentCmd(u *unlocker, args []string) error {
+	if len(args) == 0 || args[0] != "get" {
+		return errors.New("usage: kp document get <entry> [--db D] [--file NAME] [--out-file PATH] [--force]")
+	}
+	fs := flag.NewFlagSet("document", flag.ContinueOnError)
+	db := fs.String("db", "", "database (default from config)")
+	vault := fs.String("vault", "", "alias for --db")
+	name := fs.String("file", "", "attachment name (needed when the entry has several)")
+	outFile := fs.String("out-file", "", "write to this file (mode 0600) instead of stdout")
+	output := fs.String("o", "", "alias for --out-file")
+	force := fs.Bool("force", false, "overwrite an existing --out-file")
+	pos, err := parse(fs, args[1:])
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("usage: kp document get <entry> [--db D] [--file NAME] [--out-file PATH] [--force]")
+	}
+	if *db == "" {
+		*db = *vault
+	}
+	if *outFile == "" {
+		*outFile = *output
+	}
+	entries, err := u.open(*db)
+	if err != nil {
+		return err
+	}
+	e, err := findEntry(entries, pos[0])
+	if err != nil {
+		return err
+	}
+	_, data, err := e.file(*name)
+	if err != nil {
+		return err
+	}
+	if *outFile == "" {
+		_, err = os.Stdout.Write(data)
+		return err
+	}
+	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	if *force {
+		flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	}
+	f, err := os.OpenFile(*outFile, flags, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"golang.org/x/term"
 )
@@ -74,19 +75,35 @@ func (u *unlocker) open(name string) ([]Entry, error) {
 }
 
 func (u *unlocker) resolve(ref string) (string, error) {
+	v, _, err := u.resolveRaw(ref)
+	return v, err
+}
+
+// resolveRaw resolves a field, or else an attachment of that name (isFile=true).
+func (u *unlocker) resolveRaw(ref string) (string, bool, error) {
 	r, err := parseRef(ref)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	entries, err := u.open(r.DB)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	e, err := findEntry(entries, r.Entry)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	return e.field(r.Field)
+	v, ferr := e.field(r.Field)
+	if ferr == nil {
+		return v, false, nil
+	}
+	for _, n := range e.Files {
+		if strings.EqualFold(n, r.Field) {
+			_, b, err := e.file(n)
+			return string(b), true, err
+		}
+	}
+	return "", false, ferr
 }
 
 func readPassword(prompt string) (string, error) {

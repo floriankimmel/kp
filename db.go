@@ -16,6 +16,9 @@ type Entry struct {
 	Title  string            `json:"title"`
 	Group  string            `json:"group"`
 	Fields map[string]string `json:"fields"`
+	Files  []string          `json:"files,omitempty"` // attachment names
+
+	files map[string]func() ([]byte, error)
 }
 
 func openDB(path, password string) ([]Entry, error) {
@@ -35,12 +38,12 @@ func openDB(path, password string) ([]Entry, error) {
 	var out []Entry
 	// The single top group ("Root", "Passwords", the db name) is not part of paths.
 	for _, g := range db.Content.Root.Groups {
-		walk(g, "", true, &out)
+		walk(db, g, "", true, &out)
 	}
 	return out, nil
 }
 
-func walk(g gokeepasslib.Group, parent string, top bool, out *[]Entry) {
+func walk(db *gokeepasslib.Database, g gokeepasslib.Group, parent string, top bool, out *[]Entry) {
 	if !top && strings.EqualFold(g.Name, "Recycle Bin") {
 		return
 	}
@@ -61,10 +64,30 @@ func walk(g gokeepasslib.Group, parent string, top bool, out *[]Entry) {
 			en.Fields[v.Key] = v.Value.Content
 		}
 		en.Title = en.Fields["Title"]
+		for _, ref := range e.Binaries {
+			ref := ref
+			if en.files == nil {
+				en.files = map[string]func() ([]byte, error){}
+			}
+			en.Files = append(en.Files, ref.Name)
+			en.files[ref.Name] = func() ([]byte, error) {
+				b := ref.Find(db)
+				if b == nil {
+					return nil, fmt.Errorf("attachment %q: binary %d not found", ref.Name, ref.Value.ID)
+				}
+				// KDBX 4 stores attachments raw. gokeepasslib's GetContentBytes tries a
+				// base64 decode first (for KDBX 3.1), which corrupts KDBX 4 attachments
+				// whose raw content happens to be valid base64 (e.g. a base64 key file).
+				if db.Header.IsKdbx4() {
+					return append([]byte(nil), b.Content...), nil
+				}
+				return b.GetContentBytes()
+			}
+		}
 		*out = append(*out, en)
 	}
 	for _, sub := range g.Groups {
-		walk(sub, path, false, out)
+		walk(db, sub, path, false, out)
 	}
 }
 
@@ -176,4 +199,25 @@ func (e *Entry) fieldNames() []string {
 	}
 	sort.Strings(n)
 	return n
+}
+
+// file returns an attachment's bytes. Empty name works when there is exactly one.
+func (e *Entry) file(name string) (string, []byte, error) {
+	if name == "" {
+		switch len(e.Files) {
+		case 0:
+			return "", nil, fmt.Errorf("entry %q has no attachments", e.Title)
+		case 1:
+			name = e.Files[0]
+		default:
+			return "", nil, fmt.Errorf("entry %q has %d attachments, pick one with --file: %s", e.Title, len(e.Files), strings.Join(e.Files, ", "))
+		}
+	}
+	for _, n := range e.Files {
+		if n == name || strings.EqualFold(n, name) {
+			b, err := e.files[n]()
+			return n, b, err
+		}
+	}
+	return "", nil, fmt.Errorf("entry %q has no attachment %q (attachments: %s)", e.Title, name, strings.Join(e.Files, ", "))
 }

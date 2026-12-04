@@ -144,3 +144,34 @@ func TestSecureEnclaveRoundTrip(t *testing.T) {
 		t.Error("tampered blob accepted")
 	}
 }
+
+func TestAttachments(t *testing.T) {
+	entries := fixture(t)
+	gh, _ := findEntry(entries, "GitHub")
+	// raw content that is valid base64 must come back verbatim (KDBX 4)
+	if _, b, err := gh.file("b64.key"); err != nil || string(b) != "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWY=" {
+		t.Errorf("b64.key = %q %v", b, err)
+	}
+	if len(gh.Files) != 3 {
+		t.Fatalf("files = %v", gh.Files)
+	}
+	name, b, err := gh.file("KEY.BIN")
+	if err != nil || name != "key.bin" || string(b) != "line1\nbinary\x00\xff\n" {
+		t.Fatalf("key.bin = %q %q %v", name, b, err)
+	}
+	if _, _, err := gh.file(""); err == nil || !strings.Contains(err.Error(), "--file") {
+		t.Errorf("several files without name: %v", err)
+	}
+	var root *Entry
+	for i := range entries {
+		if entries[i].Title == "Dup" && entries[i].Group == "" {
+			root = &entries[i]
+		}
+	}
+	if _, b, err := root.file(""); err != nil || string(b) != "second" {
+		t.Errorf("single file = %q %v", b, err)
+	}
+	if _, _, err := gh.file("nope"); err == nil {
+		t.Error("missing attachment accepted")
+	}
+}

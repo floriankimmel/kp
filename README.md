@@ -19,8 +19,8 @@ default = "1Password"    # used when --db is omitted
 session_ttl = "10m"      # no Touch ID prompt within this window; "0s" = every call
 
 [databases]
-1Password = "~/Library/CloudStorage/Dropbox/03 Resources/1Password.kdbx"
-Podcast  = "~/Library/CloudStorage/GoogleDrive-…/My Drive/3 Resources/Keepass/Podcast.kdbx"
+1Password = "~/Library/CloudStorage/Dropbox/Passwords.kdbx"
+Work      = "~/Library/CloudStorage/GoogleDrive-…/My Drive/Work.kdbx"
 ```
 
 Then seal each master password once: `kp signin 1Password` (needs Touch ID later, not now).
@@ -36,6 +36,8 @@ Then seal each master password once: `kp signin 1Password` (needs Touch ID later
 | `op run -- cmd` (env `op://…`) | `kp run -- cmd` (env `kp://…`) |
 | `op inject -i t -o out` (`{{ op://… }}`) | `kp inject -i t -o out` (`{{ kp://… }}`) |
 | TOTP field | `kp read kp://1Password/GitHub/otp` (current code) |
+| `op document get X --out-file f` | `kp document get X [--file NAME] --out-file f [--force]` |
+| `op read op://…/item/file.txt` | `kp read kp://1Password/item/file.txt` (attachment by name) |
 
 References are `kp://<database>/<entry>/<field>`. Entry = title (case-insensitive)
 or id from `kp item list`; ambiguous titles error and list the ids. Fields:
