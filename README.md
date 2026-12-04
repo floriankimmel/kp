@@ -1,0 +1,68 @@
+# kp
+
+Read secrets from KeePass (`.kdbx`) databases, 1Password-CLI style. Built to
+replace `op` after moving to Strongbox. Read-only: create and edit entries in
+Strongbox.
+
+## Install
+
+```sh
+make install          # tests, then installs kp + kp-se to ~/.local/bin (macOS, Swift + Go)
+```
+
+## Config
+
+`~/.config/kp/config.toml` (override with `KP_CONFIG`):
+
+```toml
+default = "1Password"    # used when --db is omitted
+session_ttl = "10m"      # no Touch ID prompt within this window; "0s" = every call
+
+[databases]
+1Password = "~/Library/CloudStorage/Dropbox/03 Resources/1Password.kdbx"
+Podcast  = "~/Library/CloudStorage/GoogleDrive-…/My Drive/3 Resources/Keepass/Podcast.kdbx"
+```
+
+Then seal each master password once: `kp signin 1Password` (needs Touch ID later, not now).
+
+## Use
+
+| 1Password | kp |
+| --- | --- |
+| `op read op://Private/GitHub/password` | `kp read kp://1Password/GitHub/password` |
+| `op item get GitHub --fields password` | `kp item get GitHub --field password` |
+| `op item get X --format json --reveal` | `kp item get X --json` (also accepts op's flags) |
+| `op item list` | `kp item list [--db D]` |
+| `op run -- cmd` (env `op://…`) | `kp run -- cmd` (env `kp://…`) |
+| `op inject -i t -o out` (`{{ op://… }}`) | `kp inject -i t -o out` (`{{ kp://… }}`) |
+| TOTP field | `kp read kp://1Password/GitHub/otp` (current code) |
+
+References are `kp://<database>/<entry>/<field>`. Entry = title (case-insensitive)
+or id from `kp item list`; ambiguous titles error and list the ids. Fields:
+`password`, `username`, `url`, `notes`, `title`, `otp` / `otp-uri`, or any
+custom field name. OTP is read from `otp` (Strongbox / KeePassXC),
+`TimeOtp-*` (KeePass 2.47+) or `TOTP Seed`.
+
+## Security model
+
+- `kp signin <db>` checks the master password against the database, then seals
+  it with a P-256 key that lives in the **Secure Enclave** (`kp-se`, CryptoKit).
+  The key's access control is `privateKeyUsage + biometryCurrentSet`: the
+  Enclave itself refuses to use it without a Touch ID match, and the key is
+  invalidated if fingerprints are added or removed.
+- Stored on disk (`~/Library/Application Support/kp/`, mode 0600): `se-key`, an
+  opaque blob only this Mac's Enclave can use, and `sealed/<db>`, the master
+  password encrypted with ECIES (P-256 + HKDF-SHA256 + AES-256-GCM). Copying
+  these files to another machine, or reading them as another process, gets
+  nothing. Nothing goes into the login Keychain.
+- One Touch ID prompt unseals all databases. `kp` then starts an agent that
+  keeps them **in memory only** for `session_ttl` (absolute, default 10m;
+  `"0s"` = prompt every call), listening on `~/Library/Caches/kp/agent.sock`
+  (0600, directory 0700) and answering only peers with your uid.
+  `kp signout` stops it; `KP_NO_SESSION=1` bypasses it.
+- While the agent runs, any process running as you can ask it for passwords —
+  the same trade-off as `op`'s session. Use a short `session_ttl` if that matters.
+- No Touch ID available (lid closed, fingerprints changed)? `kp` falls back to
+  asking for the master password on the terminal; run `kp signin` again to
+  re-seal with a fresh key policy.
+- Decrypted entries stay in memory; `kp inject -o` writes files with mode 0600.
