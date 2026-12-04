@@ -16,7 +16,7 @@ import (
 //	default = "Password"
 //	session_ttl = "10m"
 //	[databases]
-//	Password = "~/Library/CloudStorage/Dropbox/03 Resources/Password.kdbx"
+//	Password = "~/Library/CloudStorage/Dropbox/Passwords.kdbx"
 type Config struct {
 	Default    string            `toml:"default"`
 	SessionTTL string            `toml:"session_ttl"`

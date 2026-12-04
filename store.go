@@ -26,7 +26,7 @@ func kpHome() string {
 	return filepath.Join(dir, "kp")
 }
 
-func seKeyPath() string          { return filepath.Join(kpHome(), "se-key") }
+func seKeyPath() string           { return filepath.Join(kpHome(), "se-key") }
 func sealedPath(db string) string { return filepath.Join(kpHome(), "sealed", db) }
 
 // helperPath finds kp-se next to the kp binary, else on PATH.
