@@ -71,7 +71,7 @@ func walk(db *gokeepasslib.Database, g gokeepasslib.Group, parent string, top bo
 			}
 			en.Files = append(en.Files, ref.Name)
 			en.files[ref.Name] = func() ([]byte, error) {
-				b := ref.Find(db)
+				b := db.FindBinary(ref.Value.ID)
 				if b == nil {
 					return nil, fmt.Errorf("attachment %q: binary %d not found", ref.Name, ref.Value.ID)
 				}

@@ -8,7 +8,6 @@ import (
 	"encoding/base32"
 	"encoding/binary"
 	"fmt"
-	"hash"
 	"net/url"
 	"strconv"
 	"strings"
@@ -36,7 +35,7 @@ func totpNow(uri string) (string, error) {
 	if p, err := strconv.ParseInt(q.Get("period"), 10, 64); err == nil && p > 0 {
 		period = p
 	}
-	var h func() hash.Hash = sha1.New
+	h := sha1.New
 	switch strings.ToUpper(q.Get("algorithm")) {
 	case "SHA256":
 		h = sha256.New

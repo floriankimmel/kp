@@ -14,4 +14,8 @@ test: kp-se
 install: test build
 	install -m 0755 kp kp-se $(PREFIX)/bin/
 
-.PHONY: build test install
+lint:
+	golangci-lint run ./...
+	go vet ./...
+
+.PHONY: build test install lint

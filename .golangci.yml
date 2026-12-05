@@ -1,0 +1,14 @@
+version: "2"
+linters:
+  settings:
+    errcheck:
+      # best-effort cleanup / socket / tty writes
+      exclude-functions:
+        - (io.Closer).Close
+        - (net.Conn).Close
+        - (net.Listener).Close
+        - (*os.File).Close
+        - os.Remove
+        - fmt.Fprint
+        - fmt.Fprintln
+        - fmt.Fprintf
