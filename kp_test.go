@@ -139,7 +139,9 @@ func TestSecureEnclaveRoundTrip(t *testing.T) {
 	}
 	blob, _ := os.ReadFile(sealedPath("B"))
 	blob[len(blob)-3] ^= 1
-	os.WriteFile(sealedPath("B"), blob, 0o600)
+	if err := os.WriteFile(sealedPath("B"), blob, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := unsealAll(cfg); err == nil {
 		t.Error("tampered blob accepted")
 	}
