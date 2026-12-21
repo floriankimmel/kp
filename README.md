@@ -16,7 +16,7 @@ make install          # tests, then installs kp + kp-se to ~/.local/bin (macOS, 
 
 ```toml
 default = "1Password"    # used when --db is omitted
-session_ttl = "10m"      # no Touch ID prompt within this window; "0s" = every call
+session_ttl = "10m"      # lock after this long without a read; "0s" = Touch ID every call
 
 [databases]
 1Password = "~/Library/CloudStorage/Dropbox/Passwords.kdbx"
@@ -39,6 +39,16 @@ Then seal each master password once: `kp signin 1Password` (needs Touch ID later
 | `op document get X --out-file f` | `kp document get X [--file NAME] --out-file f [--force]` |
 | `op read op://…/item/file.txt` | `kp read kp://1Password/item/file.txt` (attachment by name) |
 
+For search UIs (launcher, browser helper) there are two outputs without secrets:
+
+```sh
+kp item list --all --json [--no-prompt]   # {"locked":false,"entries":[{db,id,title,username,url,urls,group,tags,has_otp}],"errors":{db:msg}}
+kp item get <id> --db D --json --masked   # field names, values only for username and URL, otp {code,period,remaining}
+```
+
+`--no-prompt` never asks for Touch ID: with no open session it prints
+`{"locked":true,"entries":[]}`.
+
 References are `kp://<database>/<entry>/<field>`. Entry = title (case-insensitive)
 or id from `kp item list`; ambiguous titles error and list the ids. Fields:
 `password`, `username`, `url`, `notes`, `title`, `otp` / `otp-uri`, or any
@@ -58,10 +68,16 @@ custom field name. OTP is read from `otp` (Strongbox / KeePassXC),
   these files to another machine, or reading them as another process, gets
   nothing. Nothing goes into the login Keychain.
 - One Touch ID prompt unseals all databases. `kp` then starts an agent that
-  keeps them **in memory only** for `session_ttl` (absolute, default 10m;
-  `"0s"` = prompt every call), listening on `~/Library/Caches/kp/agent.sock`
-  (0600, directory 0700) and answering only peers with your uid.
-  `kp signout` stops it; `KP_NO_SESSION=1` bypasses it.
+  holds the session **in memory only**: the master passwords and, once
+  something is read, the decrypted databases. It listens on
+  `~/Library/Caches/kp/agent.sock` (0600, directory 0700) and answers only
+  peers with your uid.
+- The session locks (the agent exits) when no entry was read for
+  `session_ttl` (default 10m; `"0s"` = no agent, prompt every call), when the
+  screen locks, when the Mac sleeps, or on `kp signout`. Listing entries does
+  not extend it. `KP_NO_SESSION=1` bypasses the agent.
+- The agent decrypts a database again when its file changes, so entries saved
+  in Strongbox show up without a new unlock.
 - While the agent runs, any process running as you can ask it for passwords —
   the same trade-off as `op`'s session. Use a short `session_ttl` if that matters.
 - No Touch ID available (lid closed, fingerprints changed)? `kp` falls back to
