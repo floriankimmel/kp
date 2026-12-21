@@ -55,6 +55,34 @@ or id from `kp item list`; ambiguous titles error and list the ids. Fields:
 custom field name. OTP is read from `otp` (Strongbox / KeePassXC),
 `TimeOtp-*` (KeePass 2.47+) or `TOTP Seed`.
 
+## One-time codes in the browser
+
+`browser-extension/` is a small Chromium extension (Helium, Chrome) that fills
+the current one-time code into two-factor fields. It talks to kp through
+native messaging and has no other permission.
+
+```sh
+kp browser install helium      # or: chrome. Registers kp as the extension's helper
+```
+
+Then open `helium://extensions`, switch on Developer mode, **Load unpacked**,
+and pick the `browser-extension` folder. The extension ID is fixed
+(`bgimpodifgdgfmgbalmgablebildocme`), so the helper registration matches.
+
+- A code field is recognised by `autocomplete="one-time-code"`, by its name or
+  label (otp, 2fa, verification code, …), or as six to eight one-digit boxes.
+- One matching entry: the code is filled, nothing is submitted. Several: a
+  small list next to the field. Session locked: a "kp is locked" hint; a click
+  unlocks with Touch ID. A page load never asks for Touch ID.
+- `Ctrl+Shift+U` fills the focused field whatever it is called (change it under
+  `helium://extensions/shortcuts`).
+- An entry belongs to a page when one of its URLs has the same registrable
+  domain (`login.example.com` and `example.com`); entries for the exact host
+  come first. Only https pages (and localhost) get codes.
+- The extension receives the code, the entry title and the username of the
+  matching entries. Never the OTP secret, a password or other entries. The
+  page address comes from the browser, not from the page.
+
 ## Security model
 
 - `kp signin <db>` checks the master password against the database, then seals
