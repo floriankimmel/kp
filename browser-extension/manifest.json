@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "kp one-time codes",
+  "version": "0.1.0",
+  "description": "Fills the current one-time code from your KeePass database (through kp) into two-factor fields.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAh/lzTlasUqop+6kthsRRbAo8GhpTAgFfirawWKyRUsIoZDtOnl7FdwIELMPUi1wGgPcHEX+uuinDy0V/jdTsthuBudOWccYYoADq9UJP2HsTO1P4LgKy4ymdsGBqkzzPOfFe73OVybIQPVwIMIQ/3pEdPs44el7qpZOafOEaP0lt2vztaaidFVife57+osGDkwPicRq7JicqPsFr5Pc4RqCo8696fGSgtNyMCrYSD8V6d59/Jp12VY/z8wfDRCyJp8IDofQsGqK/lMMuY8/M+uIgIG4SoYBuQH1JYCsuT6eVY1egwAru+nV5CeQ2DoYlibBBecInlLSkuaOd0z3EKwIDAQAB",
+  "permissions": ["nativeMessaging"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "commands": {
+    "fill-code": {
+      "suggested_key": { "default": "Ctrl+Shift+U", "mac": "MacCtrl+Shift+U" },
+      "description": "Fill the one-time code into the focused field"
+    }
+  }
+}
