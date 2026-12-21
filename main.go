@@ -18,8 +18,12 @@ const usage = `kp — read secrets from KeePass databases (1Password CLI style)
 
 Usage:
   kp read <kp://db/entry/field>         print one field (otp → current TOTP code)
-  kp item get <entry> [--db D] [--field F] [--json]
+  kp item get <entry> [--db D] [--field F] [--json [--masked]]
+                                         --masked: values only for username and URL, OTP as current code
   kp item list [--db D] [--json]
+  kp item list --all [--json] [--no-prompt]
+                                         every database, no secrets (for search UIs);
+                                         --no-prompt reports a locked session, no Touch ID
   kp run [--no-masking] -- <cmd> [args]  run cmd; env values kp://… replaced
   kp inject [-i in] [-o out]            replace {{ kp://… }} in a template
   kp document get <entry> [--db D] [--file NAME] [--out-file PATH] [--force]
@@ -29,8 +33,9 @@ Usage:
   kp databases                           list configured databases
 
 Config: ~/.config/kp/config.toml (KP_CONFIG). Unlock: Touch ID releases the
-Secure Enclave key; an in-memory agent then serves session_ttl (default 10m)
-without prompts. KP_NO_SESSION=1 skips the agent.
+Secure Enclave key; an in-memory agent then holds the session until nothing was
+read for session_ttl (default 10m), the screen locks or the Mac sleeps.
+KP_NO_SESSION=1 skips the agent.
 `
 
 func main() {
@@ -122,6 +127,9 @@ func itemCmd(u *unlocker, args []string) error {
 	asJSON := fs.Bool("json", false, "JSON output")
 	fs.Bool("reveal", false, "accepted for op compatibility")
 	format := fs.String("format", "", "json (op compatibility)")
+	all := fs.Bool("all", false, "list: every database, without secrets")
+	noPrompt := fs.Bool("no-prompt", false, "list --all: report a locked session instead of unlocking")
+	masked := fs.Bool("masked", false, "get --json: values only for username and URL")
 	pos, err := parse(fs, args[1:])
 	if err != nil {
 		return err
@@ -133,6 +141,14 @@ func itemCmd(u *unlocker, args []string) error {
 		*field = *fields
 	}
 	*asJSON = *asJSON || *format == "json"
+	if args[0] == "list" && *all {
+		return listAllCmd(u, *asJSON, !*noPrompt)
+	}
+	if args[0] == "get" && len(pos) == 1 {
+		if done, err := getFromAgent(u, *db, pos[0], *field, *asJSON && *masked); done {
+			return err
+		}
+	}
 	entries, err := u.open(*db)
 	if err != nil {
 		return err
@@ -168,6 +184,10 @@ func itemCmd(u *unlocker, args []string) error {
 			fmt.Println(v)
 			return nil
 		}
+		if *asJSON && *masked {
+			name, _ := u.cfg.dbName(*db)
+			return writeJSON(e.view(name))
+		}
 		if *asJSON {
 			return writeJSON(e)
 		}
@@ -188,6 +208,52 @@ func itemCmd(u *unlocker, args []string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown item command %q", args[0])
+}
+
+func listAllCmd(u *unlocker, asJSON, prompt bool) error {
+	l, err := u.listAll(prompt)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return writeJSON(l)
+	}
+	if l.Locked {
+		return errors.New("locked")
+	}
+	for db, msg := range l.Errors {
+		fmt.Fprintf(os.Stderr, "kp: %s: %s\n", db, msg)
+	}
+	for _, e := range l.Entries {
+		fmt.Printf("%s\t%s\t%s\t%s\n", e.DB, e.ID, e.Group, e.Title)
+	}
+	return nil
+}
+
+// getFromAgent serves `item get --field` and `--json --masked` from the
+// session. done=false: not answered, decrypt in this process.
+func getFromAgent(u *unlocker, db, entry, field string, masked bool) (bool, error) {
+	switch {
+	case field != "":
+		enc, ok := u.fromAgent("FIELD", db, entry, field)
+		if !ok {
+			return false, nil
+		}
+		v, err := unb64(enc)
+		if err != nil {
+			return false, nil
+		}
+		fmt.Println(v)
+		return true, nil
+	case masked:
+		out, ok := u.fromAgent("ENTRY", db, entry)
+		var v EntryView
+		if !ok || json.Unmarshal([]byte(out), &v) != nil {
+			return false, nil
+		}
+		return true, writeJSON(v)
+	}
+	return false, nil
 }
 
 func writeJSON(v any) error {

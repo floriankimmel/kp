@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -9,10 +10,14 @@ import (
 )
 
 // Unlock order for a database's master password:
-//  1. running agent (memory only, same uid, until session_ttl)
+//  1. running agent (memory only, same uid, until session_ttl of no use)
 //  2. Secure Enclave: kp-se unseals all stored passwords with one Touch ID
 //     prompt, then an agent is spawned with them
 //  3. no stored password / Enclave failed: prompt on the terminal
+//
+// With a session, fields and listings come from the agent, which keeps the
+// databases decrypted. Without one (KP_NO_SESSION, session_ttl 0s, or the
+// agent cannot answer) kp decrypts in this process.
 
 type unlocker struct {
 	cfg      *Config
@@ -25,20 +30,86 @@ func newUnlocker(cfg *Config) *unlocker {
 	return &unlocker{cfg: cfg, entries: map[string][]Entry{}}
 }
 
+func (u *unlocker) sessionOn() bool {
+	return os.Getenv("KP_NO_SESSION") == "" && u.cfg.ttl() > 0
+}
+
+// unseal asks for Touch ID once per process and starts the agent.
+func (u *unlocker) unseal() {
+	if u.unsealed != nil || u.sealErr != nil {
+		return
+	}
+	u.unsealed, u.sealErr = unsealAll(u.cfg)
+	if u.sealErr == nil && u.sessionOn() {
+		if err := spawnAgent(u.unsealed, u.cfg.ttl()); err != nil {
+			fmt.Fprintln(os.Stderr, "kp: agent not started:", err)
+		}
+	}
+}
+
+// session makes sure an agent answers, unsealing if needed. False means the
+// caller has to decrypt itself.
+func (u *unlocker) session() bool {
+	if !u.sessionOn() {
+		return false
+	}
+	if agentUp() {
+		return true
+	}
+	u.unseal()
+	return agentUp()
+}
+
+// listAll lists every database without secrets. With prompt=false a locked
+// session is reported instead of asking for Touch ID.
+func (u *unlocker) listAll(prompt bool) (*Listing, error) {
+	if !prompt && u.sessionOn() && !agentUp() {
+		return &Listing{Locked: true, Entries: []Summary{}}, nil
+	}
+	if u.session() {
+		if out, err := agentCall("LIST"); err == nil {
+			var l Listing
+			if err := json.Unmarshal([]byte(out), &l); err == nil {
+				return &l, nil
+			}
+		}
+	}
+	if !prompt {
+		return &Listing{Locked: true, Entries: []Summary{}}, nil
+	}
+	l := &Listing{Entries: []Summary{}}
+	for _, n := range u.cfg.names() {
+		entries, err := u.open(n)
+		if err != nil {
+			if l.Errors == nil {
+				l.Errors = map[string]string{}
+			}
+			l.Errors[n] = err.Error()
+			continue
+		}
+		l.Entries = append(l.Entries, summaries(n, entries)...)
+	}
+	return l, nil
+}
+
+// fromAgent asks the agent for something about one entry. ok=false: the
+// caller decrypts itself, which also produces the full error message.
+func (u *unlocker) fromAgent(cmd, db, entry string, more ...string) (string, bool) {
+	db, err := u.cfg.dbName(db)
+	if err != nil || !u.session() {
+		return "", false
+	}
+	out, err := agentCall(cmd, append([]string{db, entry}, more...)...)
+	return out, err == nil
+}
+
 func (u *unlocker) password(db string) (string, error) {
 	if os.Getenv("KP_NO_SESSION") == "" {
 		if pw, ok := agentGet(db); ok {
 			return pw, nil
 		}
 	}
-	if u.unsealed == nil && u.sealErr == nil {
-		u.unsealed, u.sealErr = unsealAll(u.cfg)
-		if u.sealErr == nil && os.Getenv("KP_NO_SESSION") == "" {
-			if err := spawnAgent(u.unsealed, u.cfg.ttl()); err != nil {
-				fmt.Fprintln(os.Stderr, "kp: agent not started:", err)
-			}
-		}
-	}
+	u.unseal()
 	if pw, ok := u.unsealed[db]; ok {
 		return pw, nil
 	}
@@ -84,6 +155,11 @@ func (u *unlocker) resolveRaw(ref string) (string, bool, error) {
 	r, err := parseRef(ref)
 	if err != nil {
 		return "", false, err
+	}
+	if enc, ok := u.fromAgent("FIELD", r.DB, r.Entry, r.Field); ok {
+		if v, err := unb64(enc); err == nil {
+			return v, false, nil
+		}
 	}
 	entries, err := u.open(r.DB)
 	if err != nil {
