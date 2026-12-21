@@ -31,6 +31,9 @@ Usage:
   kp signin <db>                         seal the db password with the Secure Enclave
   kp signout [<db>|--all]                stop the agent (+ remove sealed password)
   kp databases                           list configured databases
+  kp browser install|uninstall [helium|chrome]
+                                         register kp as the helper of the browser
+                                         extension in browser-extension/ (one-time codes)
 
 Config: ~/.config/kp/config.toml (KP_CONFIG). Unlock: Touch ID releases the
 Secure Enclave key; an in-memory agent then holds the session until nothing was
@@ -58,8 +61,13 @@ func run(args []string) error {
 		return err
 	}
 	u := newUnlocker(cfg)
+	if strings.HasPrefix(args[0], "chrome-extension://") { // started by the browser
+		return hostCmd(u, os.Stdin, os.Stdout)
+	}
 	cmd, rest := args[0], args[1:]
 	switch cmd {
+	case "browser":
+		return browserCmd(rest)
 	case "read":
 		if len(rest) != 1 {
 			return errors.New("usage: kp read <kp://db/entry/field>")

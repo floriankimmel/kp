@@ -37,6 +37,7 @@ import (
 //	ENTRY <db> <entry>         → OK <EntryView json>
 //	FIELD <db> <entry> <field> → OK <value b64>
 //	OTP <db> <entry>           → OK <OTPView json>
+//	OTPS <page url>            → OK <[]OTPMatch json>, codes for that site
 //
 // Anything that fails answers "ERR <message>".
 
@@ -242,28 +243,31 @@ func (s *session) list() (*Listing, error) {
 	return l, nil
 }
 
-// handle answers one request line. quit=true asks the agent to exit.
-func (s *session) handle(line string) (resp string, quit bool) {
+// handle answers one request line. quit asks the agent to exit. used says
+// that a secret was handed out, which keeps the session open: pinging,
+// listing and asking for codes on a site without any is what search UIs and
+// the browser helper do in the background, and does not count.
+func (s *session) handle(line string) (resp string, quit, used bool) {
 	cmd, rest, _ := strings.Cut(line, " ")
 	switch cmd {
 	case "PING":
-		return "OK", false
+		return "OK", false, false
 	case "QUIT":
-		return "OK", true
+		return "OK", true, false
 	case "GET":
 		s.mu.Lock()
 		pw, ok := s.pws[rest]
 		s.mu.Unlock()
 		if !ok {
-			return "MISS", false
+			return "MISS", false, false
 		}
-		return "OK " + b64(pw), false
+		return "OK " + b64(pw), false, true
 	}
 	var args []string
 	for _, a := range strings.Fields(rest) {
 		v, err := unb64(a)
 		if err != nil {
-			return "ERR bad argument", false
+			return "ERR bad argument", false, false
 		}
 		args = append(args, v)
 	}
@@ -271,9 +275,24 @@ func (s *session) handle(line string) (resp string, quit bool) {
 	defer s.mu.Unlock()
 	out, err := s.command(cmd, args)
 	if err != nil {
-		return "ERR " + strings.ReplaceAll(err.Error(), "\n", " "), false
+		return "ERR " + strings.ReplaceAll(err.Error(), "\n", " "), false, false
 	}
-	return "OK " + out, false
+	return "OK " + out, false, cmd != "LIST" && out != "[]"
+}
+
+// codes collects the one-time codes of every unlocked database for a page.
+func (s *session) codes(page string) ([]OTPMatch, error) {
+	cfg, err := s.config()
+	if err != nil {
+		return nil, err
+	}
+	var all []Entry
+	for _, n := range cfg.names() {
+		if _, entries, err := s.entries(cfg, n); err == nil {
+			all = append(all, entries...)
+		}
+	}
+	return otpMatches(all, page)
 }
 
 func (s *session) command(cmd string, args []string) (string, error) {
@@ -284,13 +303,16 @@ func (s *session) command(cmd string, args []string) (string, error) {
 		b, err := json.Marshal(v)
 		return string(b), err
 	}
-	want := map[string]int{"LIST": 0, "ENTRY": 2, "OTP": 2, "FIELD": 3}
+	want := map[string]int{"LIST": 0, "OTPS": 1, "ENTRY": 2, "OTP": 2, "FIELD": 3}
 	n, ok := want[cmd]
 	if !ok || n != len(args) {
 		return "", fmt.Errorf("bad request %q", cmd)
 	}
-	if cmd == "LIST" {
+	switch cmd {
+	case "LIST":
 		return asJSON(s.list())
+	case "OTPS":
+		return asJSON(s.codes(args[0]))
 	}
 	db, e, err := s.entry(args[0], args[1])
 	if err != nil {
@@ -336,13 +358,10 @@ func (s *session) serve(l net.Listener, ttl time.Duration, stop <-chan struct{})
 			}
 			_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
 			line, _ := bufio.NewReader(c).ReadString('\n')
-			line = strings.TrimSpace(line)
-			// Listing and pinging is what a search UI does in the background;
-			// only reading an entry counts as use and keeps the session open.
-			if line != "PING" && line != "LIST" {
+			resp, quit, used := s.handle(strings.TrimSpace(line))
+			if used {
 				idle.Reset(ttl)
 			}
-			resp, quit := s.handle(line)
 			fmt.Fprintln(c, resp)
 			if quit {
 				finish()
