@@ -15,6 +15,7 @@ type Entry struct {
 	UUID   string            `json:"id"`
 	Title  string            `json:"title"`
 	Group  string            `json:"group"`
+	Tags   []string          `json:"tags,omitempty"`
 	Fields map[string]string `json:"fields"`
 	Files  []string          `json:"files,omitempty"` // attachment names
 
@@ -59,6 +60,9 @@ func walk(db *gokeepasslib.Database, g gokeepasslib.Group, parent string, top bo
 			UUID:   strings.ToLower(fmt.Sprintf("%x", e.UUID[:])),
 			Group:  path,
 			Fields: map[string]string{},
+			Tags: strings.FieldsFunc(e.Tags, func(r rune) bool {
+				return r == ';' || r == ','
+			}),
 		}
 		for _, v := range e.Values {
 			en.Fields[v.Key] = v.Value.Content

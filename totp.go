@@ -18,17 +18,24 @@ var now = time.Now
 
 // totpNow computes the RFC 6238 code for an otpauth:// URI.
 func totpNow(uri string) (string, error) {
+	code, _, _, err := totpAt(uri)
+	return code, err
+}
+
+// totpAt also returns the period and the seconds the code stays valid.
+func totpAt(uri string) (code string, period, remaining int64, err error) {
 	u, err := url.Parse(uri)
 	if err != nil {
-		return "", fmt.Errorf("bad otp uri: %w", err)
+		return "", 0, 0, fmt.Errorf("bad otp uri: %w", err)
 	}
 	q := u.Query()
 	secret := strings.ToUpper(strings.ReplaceAll(q.Get("secret"), " ", ""))
 	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.TrimRight(secret, "="))
 	if err != nil || len(key) == 0 {
-		return "", fmt.Errorf("bad otp secret")
+		return "", 0, 0, fmt.Errorf("bad otp secret")
 	}
-	digits, period := 6, int64(30)
+	digits := 6
+	period = 30
 	if d, err := strconv.Atoi(q.Get("digits")); err == nil && d >= 6 && d <= 10 {
 		digits = d
 	}
@@ -43,15 +50,16 @@ func totpNow(uri string) (string, error) {
 		h = sha512.New
 	}
 	var msg [8]byte
-	binary.BigEndian.PutUint64(msg[:], uint64(now().Unix()/period))
+	t := now().Unix()
+	binary.BigEndian.PutUint64(msg[:], uint64(t/period))
 	m := hmac.New(h, key)
 	m.Write(msg[:])
 	sum := m.Sum(nil)
 	off := sum[len(sum)-1] & 0x0f
-	code := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff
+	n := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff
 	mod := uint32(1)
 	for i := 0; i < digits; i++ {
 		mod *= 10
 	}
-	return fmt.Sprintf("%0*d", digits, code%mod), nil
+	return fmt.Sprintf("%0*d", digits, n%mod), period, period - t%period, nil
 }
