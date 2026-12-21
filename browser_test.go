@@ -23,6 +23,17 @@ func otpEntry(title, user string, urls ...string) Entry {
 	return e
 }
 
+func TestSummaryExtraURLs(t *testing.T) {
+	e := Entry{Fields: map[string]string{
+		"URL": "https://a.example", "KP2A_URL_1": "https://b.example",
+		"URL-website-2": "https://c.example", "URLs": "x", "Notes": "https://d.example",
+	}}
+	got := strings.Join(e.summary("db").URLs, " ")
+	if got != "https://b.example https://c.example" {
+		t.Errorf("extra URLs = %q", got)
+	}
+}
+
 func TestSiteOf(t *testing.T) {
 	for raw, want := range map[string][2]string{
 		"https://login.example.co.uk/x?y": {"login.example.co.uk", "example.co.uk"},

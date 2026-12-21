@@ -12,7 +12,7 @@ type Summary struct {
 	Title    string   `json:"title"`
 	Username string   `json:"username,omitempty"`
 	URL      string   `json:"url,omitempty"`
-	URLs     []string `json:"urls,omitempty"` // additional URLs (KP2A_URL*)
+	URLs     []string `json:"urls,omitempty"` // additional URLs (KP2A_URL*, URL-*)
 	Group    string   `json:"group,omitempty"`
 	Tags     []string `json:"tags,omitempty"`
 	HasOTP   bool     `json:"has_otp"`
@@ -56,11 +56,17 @@ func (e *Entry) summary(db string) Summary {
 		Username: e.Fields["UserName"], URL: e.Fields["URL"], HasOTP: e.otpURI() != "",
 	}
 	for _, k := range e.fieldNames() {
-		if strings.HasPrefix(k, "KP2A_URL") && e.Fields[k] != "" {
+		if isExtraURLField(k) && e.Fields[k] != "" {
 			s.URLs = append(s.URLs, e.Fields[k])
 		}
 	}
 	return s
+}
+
+// isExtraURLField: additional URLs as KeePass2Android writes them
+// (KP2A_URL_1) and as the 1Password import writes them (URL-website-2).
+func isExtraURLField(k string) bool {
+	return strings.HasPrefix(k, "KP2A_URL") || strings.HasPrefix(k, "URL-")
 }
 
 func summaries(db string, entries []Entry) []Summary {
