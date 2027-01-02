@@ -232,10 +232,7 @@ func (s *session) list() (*Listing, error) {
 	for _, n := range cfg.names() {
 		db, entries, err := s.entries(cfg, n)
 		if err != nil {
-			if l.Errors == nil {
-				l.Errors = map[string]string{}
-			}
-			l.Errors[n] = err.Error()
+			l.fail(n, err)
 			continue
 		}
 		l.Entries = append(l.Entries, summaries(db, entries)...)

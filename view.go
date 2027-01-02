@@ -25,6 +25,14 @@ type Listing struct {
 	Errors  map[string]string `json:"errors,omitempty"` // per database
 }
 
+// fail records that database n could not be read.
+func (l *Listing) fail(n string, err error) {
+	if l.Errors == nil {
+		l.Errors = map[string]string{}
+	}
+	l.Errors[n] = err.Error()
+}
+
 // EntryView is one entry with only username and URL as values; every other
 // field is listed by name and read on request.
 type EntryView struct {

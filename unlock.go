@@ -81,10 +81,7 @@ func (u *unlocker) listAll(prompt bool) (*Listing, error) {
 	for _, n := range u.cfg.names() {
 		entries, err := u.open(n)
 		if err != nil {
-			if l.Errors == nil {
-				l.Errors = map[string]string{}
-			}
-			l.Errors[n] = err.Error()
+			l.fail(n, err)
 			continue
 		}
 		l.Entries = append(l.Entries, summaries(n, entries)...)
